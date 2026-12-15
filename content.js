@@ -243,7 +243,7 @@
       header.querySelector("[data-file-path]")?.getAttribute("data-file-path")
       || header.querySelector("h3 code")?.textContent
     )?.replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
-    if (path && (isTest(path) || isLockfile(path))) return path;
+    if (path && categoryFor(path) !== "Source") return path;
   }
 
   function updateReview() {

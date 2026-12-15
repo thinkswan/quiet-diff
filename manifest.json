@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Quiet Diff",
   "version": "1.0.0",
-  "description": "Collapse test and lock files in GitHub pull request diffs.",
+  "description": "Collapse docs, test files, and lockfiles in GitHub pull request diffs.",
   "icons": {
     "16": "icons/16.png",
     "24": "icons/24.png",
