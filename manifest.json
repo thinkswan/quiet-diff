@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "Quiet Diff",
+  "version": "1.0.0",
+  "description": "Collapse test and lock files in GitHub pull request diffs.",
+  "content_scripts": [
+    {
+      "matches": ["https://github.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
