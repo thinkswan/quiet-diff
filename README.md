@@ -1,6 +1,6 @@
 # Quiet Diff
 
-Quiet Diff is a Chrome extension that automatically collapses diffs for test files and lockfiles on GitHub pull requests. You can still expand any file, and its **Viewed** status stays the same. It also shows a second pair of line totals that excludes those files. If the page doesn’t include the diff summary, Quiet Diff requests it from the same GitHub page.
+Quiet Diff is a Chrome extension that automatically collapses diffs for test files and lockfiles on GitHub pull requests. You can still expand any file, and its **Viewed** status stays the same. It also shows a second pair of line totals on **Conversation** and **Files changed** that excludes those files. If the page doesn’t include the diff summary, Quiet Diff requests it from the pull request’s **Files changed** page on the same GitHub origin.
 
 ## Install in Chrome
 

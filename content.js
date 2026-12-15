@@ -1,5 +1,6 @@
 (() => {
   const reviewRoute = /^\/[^/]+\/[^/]+\/pull\/\d+\/(?:changes(?:\/.*)?|files\/?)$/;
+  const conversationRoute = /^(\/[^/]+\/[^/]+\/pull\/\d+)\/?$/;
   const collapseStates = new Map();
   const totalsId = "quiet-diff-totals";
   const diffHeader = "[data-diff-header-wrapper]";
@@ -203,7 +204,9 @@
       cancelCollapseRetries();
       collapseStates.clear();
     }
-    scanTotals(review ? review + location.search : undefined);
+    const conversation = location.pathname.match(conversationRoute)?.[1];
+    const totalsUrl = review ? review + location.search : conversation && `${conversation}/changes?_json=1`;
+    scanTotals(totalsUrl);
     if (!review) return;
 
     for (const header of document.querySelectorAll(diffHeader)) {
