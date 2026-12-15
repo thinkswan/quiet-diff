@@ -17,11 +17,31 @@
   let review;
   let frame;
 
-  function isQuietFile(path) {
+  function isTest(path) {
     return /(?:^|\/)(?:__tests__|tests?)\//.test(path)
       || /\.(?:test|spec)\.[^/]+$|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$/.test(path)
-      || /Spec[^/]*$/.test(path)
-      || /\.lock$|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|bun\.lockb|go\.sum)$/.test(path);
+      || /Spec[^/]*$/.test(path);
+  }
+
+  function isLockfile(path) {
+    return /\.lock$|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|bun\.lockb|go\.sum)$/.test(path);
+  }
+
+  function isDocs(path) {
+    const name = path.slice(path.lastIndexOf("/") + 1);
+    if (/^(?:requirements(?:[-.].*)?|CMakeLists)\.txt$/i.test(name)) return false;
+    return /\.(?:md|markdown|mdx|rst|adoc|asciidoc)$/i.test(name)
+      || /^(?:README|CHANGELOG|CONTRIBUTING)(?:\.txt)?$/i.test(name)
+      || /(?:^|\/)docs?\/.*\.txt$/i.test(path)
+      || /^\.(?:cursorrules|clinerules|windsurfrules)$/i.test(name)
+      || /(?:^|\/)\.cursor\/rules\/.*\.mdc$/i.test(path);
+  }
+
+  function categoryFor(path) {
+    if (isLockfile(path)) return "Lockfiles";
+    if (isDocs(path)) return "Docs";
+    if (isTest(path)) return "Tests";
+    return "Source";
   }
 
   function summarize(data) {
@@ -29,7 +49,16 @@
     if (!Array.isArray(files)) return;
 
     const paths = new Set();
-    const totals = { additions: 0, deletions: 0, quietAdditions: 0, quietDeletions: 0 };
+    const totals = {
+      additions: 0,
+      deletions: 0,
+      categories: {
+        Source: { additions: 0, deletions: 0 },
+        Docs: { additions: 0, deletions: 0 },
+        Tests: { additions: 0, deletions: 0 },
+        Lockfiles: { additions: 0, deletions: 0 }
+      }
+    };
     for (const file of files) {
       const { path, linesAdded, linesDeleted } = file ?? {};
       if (typeof path !== "string" || !path || paths.has(path)
@@ -39,10 +68,9 @@
       paths.add(path);
       totals.additions += linesAdded;
       totals.deletions += linesDeleted;
-      if (!isQuietFile(path)) continue;
-
-      totals.quietAdditions += linesAdded;
-      totals.quietDeletions += linesDeleted;
+      const category = totals.categories[categoryFor(path)];
+      category.additions += linesAdded;
+      category.deletions += linesDeleted;
     }
     return totals;
   }
@@ -132,7 +160,7 @@
     stats.tooltip = renderTotals(label.parentElement, summary);
   }
 
-  function renderTotals(parent, { additions, deletions, quietAdditions, quietDeletions }) {
+  function renderTotals(parent, { categories }) {
     const totals = document.createElement("span");
     totals.id = totalsId;
     totals.className = "f6";
@@ -140,10 +168,7 @@
     totals.setAttribute("role", "tooltip");
 
     const descriptions = [];
-    for (const [label, added, deleted] of [
-      ["Logic:", additions - quietAdditions, deletions - quietDeletions],
-      ["Tests, lockfiles:", quietAdditions, quietDeletions]
-    ]) {
+    for (const [label, { additions: added, deletions: deleted }] of Object.entries(categories)) {
       const addedText = added.toLocaleString();
       const deletedText = deleted.toLocaleString();
       descriptions.push(`${label} ${addedText} ${added === 1 ? "addition" : "additions"} and ${deletedText} ${deleted === 1 ? "deletion" : "deletions"}.`);
@@ -153,8 +178,8 @@
       title.textContent = label;
       row.append(title);
       for (const [className, value] of [
-        ["fgColor-success", `+${addedText}`],
-        ["fgColor-danger", `−${deletedText}`]
+        [added ? "fgColor-success" : "fgColor-muted", `+${addedText}`],
+        [deleted ? "fgColor-danger" : "fgColor-muted", `−${deletedText}`]
       ]) {
         const part = document.createElement("span");
         part.className = className;
@@ -258,7 +283,7 @@
         header.querySelector("[data-file-path]")?.getAttribute("data-file-path")
         || header.querySelector("h3 code")?.textContent
       )?.replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
-      if (!path || !isQuietFile(path)) continue;
+      if (!path || !(isTest(path) || isLockfile(path))) continue;
       const state = collapseStates.get(path);
       if (state?.status === "handled") continue;
 

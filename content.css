@@ -18,7 +18,7 @@
   position-area: top;
   position-try-fallbacks: flip-block, top span-left, top span-right, bottom span-left, bottom span-right;
   margin: 0;
-  padding: 6px 10px;
+  padding: 8px 12px;
   border: 1px solid var(--borderColor-default, var(--color-border-default));
   border-radius: 6px;
   background: var(--overlay-bgColor, var(--bgColor-default, var(--color-canvas-default)));
@@ -32,7 +32,7 @@
 #quiet-diff-totals:popover-open {
   display: grid;
   grid-template-columns: auto auto auto;
-  gap: 2px 8px;
+  gap: 4px 12px;
 }
 
 #quiet-diff-totals > span {
