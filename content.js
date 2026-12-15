@@ -1,8 +1,15 @@
 (() => {
   const reviewRoute = /^\/[^/]+\/[^/]+\/pull\/\d+\/(?:changes(?:\/.*)?|files\/?)$/;
-  const seenPaths = new Set();
+  const collapseStates = new Map();
   const totalsId = "quiet-diff-totals";
   const diffHeader = "[data-diff-header-wrapper]";
+  const observerOptions = {
+    childList: true,
+    subtree: true,
+    characterData: true,
+    attributes: true,
+    attributeFilter: ["aria-label", "aria-labelledby", "data-file-path", "disabled"]
+  };
   let embedded = { url: location.pathname + location.search };
   let stats;
   let review;
@@ -11,6 +18,7 @@
   function isQuietFile(path) {
     return /(?:^|\/)(?:__tests__|tests?)\//.test(path)
       || /\.(?:test|spec)\.[^/]+$|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$/.test(path)
+      || /Spec[^/]*$/.test(path)
       || /\.lock$|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|bun\.lockb|go\.sum)$/.test(path);
   }
 
@@ -154,31 +162,77 @@
     parent.prepend(totals);
   }
 
+  function buttonLabel(button) {
+    const labelId = button.getAttribute("aria-labelledby");
+    return (labelId && document.getElementById(labelId)?.textContent.trim())
+      || button.getAttribute("aria-label");
+  }
+
+  function waitForCollapseRetry(path, header) {
+    function ready() {
+      cancel();
+      collapseStates.set(path, { status: "retry" });
+      scheduleScan();
+    }
+
+    function cancel() {
+      headerObserver.disconnect();
+      clearTimeout(timeout);
+    }
+
+    const headerObserver = new MutationObserver(ready);
+    const timeout = setTimeout(ready, 500);
+    headerObserver.observe(header, observerOptions);
+    collapseStates.set(path, { status: "waiting", cancel });
+  }
+
+  function cancelCollapseRetries() {
+    for (const [path, state] of collapseStates) {
+      if (state.status !== "waiting") continue;
+      state.cancel();
+      collapseStates.set(path, { status: "retry" });
+    }
+  }
+
   function scan() {
     frame = undefined;
     const currentReview = location.pathname.match(reviewRoute)?.[0];
 
     if (currentReview !== review) {
       review = currentReview;
-      seenPaths.clear();
+      cancelCollapseRetries();
+      collapseStates.clear();
     }
     scanTotals(review ? review + location.search : undefined);
     if (!review) return;
 
     for (const header of document.querySelectorAll(diffHeader)) {
-      const path = header.querySelector('h3 a[href^="#diff-"] code')
-        ?.textContent.replace(/^\u200e+|\u200e+$/g, "");
-      if (!path || !isQuietFile(path) || seenPaths.has(path)) continue;
+      const path = (
+        header.querySelector("[data-file-path]")?.getAttribute("data-file-path")
+        || header.querySelector("h3 code")?.textContent
+      )?.replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
+      if (!path || !isQuietFile(path)) continue;
+      const state = collapseStates.get(path);
+      if (state?.status === "handled") continue;
 
       for (const button of header.querySelectorAll("button[aria-label], button[aria-labelledby]")) {
-        const labelId = button.getAttribute("aria-labelledby");
-        const label = (labelId && document.getElementById(labelId)?.textContent.trim())
-          || button.getAttribute("aria-label");
-        if (label !== "Collapse file" && label !== "Expand file") continue;
         if (button.disabled) continue;
+        let label = buttonLabel(button);
+        if (label !== "Collapse file" && label !== "Expand file") continue;
 
-        seenPaths.add(path);
-        if (label === "Collapse file") button.click();
+        if (label === "Collapse file" && state?.status !== "waiting") {
+          button.click();
+          label = buttonLabel(button);
+          // GitHub may ignore the first click while the diff is loading.
+          if (label === "Collapse file" && !state) {
+            waitForCollapseRetry(path, header);
+            break;
+          }
+        }
+        if (label === "Expand file" || state?.status === "retry") {
+          state?.cancel?.();
+          collapseStates.set(path, { status: "handled" });
+        }
         break;
       }
     }
@@ -190,18 +244,13 @@
 
   const observer = new MutationObserver(scheduleScan);
   function start() {
-    observer.observe(document, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ["aria-label", "aria-labelledby", "disabled"]
-    });
+    observer.observe(document, observerOptions);
     scheduleScan();
   }
 
   window.addEventListener("pagehide", () => {
     observer.disconnect();
+    cancelCollapseRetries();
     if (stats?.controller) {
       stats.controller.abort();
       stats = undefined;
