@@ -21,7 +21,7 @@
   function isTest(path) {
     return /(?:^|\/)(?:__tests__|tests?)\//.test(path)
       || /\.(?:test|spec)\.[^/]+$|_test\.(?:go|py)$|(?:^|\/)test_[^/]*\.py$/.test(path)
-      || /Spec[^/]*$/.test(path);
+      || /(?:Spec|Tests)[^/]*$/.test(path);
   }
 
   function isLockfile(path) {
