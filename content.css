@@ -1,5 +1,13 @@
 [aria-describedby~="quiet-diff-totals"] {
   anchor-name: --quiet-diff-totals;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+[aria-describedby~="quiet-diff-totals"]:hover {
+  --quiet-diff-hover-bg: var(--button-invisible-bgColor-hover, #818b981a);
+  background-color: var(--quiet-diff-hover-bg);
+  box-shadow: 0 0 0 4px var(--quiet-diff-hover-bg);
 }
 
 #quiet-diff-totals {
@@ -16,18 +24,25 @@
   background: var(--overlay-bgColor, var(--bgColor-default, var(--color-canvas-default)));
   color: var(--fgColor-default, var(--color-fg-default));
   box-shadow: var(--shadow-resting-small, var(--color-shadow-small));
-  text-align: center;
+  cursor: default;
+  text-align: start;
   white-space: nowrap;
 }
 
 #quiet-diff-totals:popover-open {
   display: grid;
-  gap: 2px;
+  grid-template-columns: auto auto auto;
+  gap: 2px 8px;
 }
 
-#quiet-diff-totals > span + span {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
+#quiet-diff-totals > span {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+#quiet-diff-totals > span > span + span {
+  font-variant-numeric: tabular-nums;
   font-weight: 600;
+  text-align: end;
 }

@@ -129,33 +129,41 @@
     if (stats.tooltip?.element.parentElement === label.parentElement) return;
 
     stats.tooltip?.remove();
-    stats.tooltip = renderTotals(label.parentElement,
-      additions - summary.quietAdditions, deletions - summary.quietDeletions);
+    stats.tooltip = renderTotals(label.parentElement, summary);
   }
 
-  function renderTotals(parent, additions, deletions) {
-    const title = "Without tests/lockfiles";
+  function renderTotals(parent, { additions, deletions, quietAdditions, quietDeletions }) {
     const totals = document.createElement("span");
     totals.id = totalsId;
     totals.className = "f6";
     totals.setAttribute("popover", "manual");
     totals.setAttribute("role", "tooltip");
-    totals.setAttribute("aria-label", `${title}: ${additions} additions & ${deletions} deletions`);
 
-    const heading = document.createElement("span");
-    heading.textContent = title;
-    const counts = document.createElement("span");
-    for (const [className, value] of [
-      ["fgColor-success", `+${additions.toLocaleString()}`],
-      ["fgColor-danger", `−${deletions.toLocaleString()}`]
+    const descriptions = [];
+    for (const [label, added, deleted] of [
+      ["Logic:", additions - quietAdditions, deletions - quietDeletions],
+      ["Tests, lockfiles:", quietAdditions, quietDeletions]
     ]) {
-      const part = document.createElement("span");
-      part.className = className;
-      part.textContent = value;
-      part.setAttribute("aria-hidden", "true");
-      counts.append(part);
+      const addedText = added.toLocaleString();
+      const deletedText = deleted.toLocaleString();
+      descriptions.push(`${label} ${addedText} ${added === 1 ? "addition" : "additions"} and ${deletedText} ${deleted === 1 ? "deletion" : "deletions"}.`);
+
+      const row = document.createElement("span");
+      const title = document.createElement("span");
+      title.textContent = label;
+      row.append(title);
+      for (const [className, value] of [
+        ["fgColor-success", `+${addedText}`],
+        ["fgColor-danger", `−${deletedText}`]
+      ]) {
+        const part = document.createElement("span");
+        part.className = className;
+        part.textContent = value;
+        row.append(part);
+      }
+      totals.append(row);
     }
-    totals.append(heading, counts);
+    totals.setAttribute("aria-label", descriptions.join(" "));
     parent.append(totals);
 
     const describedBy = parent.getAttribute("aria-describedby");
