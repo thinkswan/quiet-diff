@@ -1,6 +1,7 @@
 (() => {
   const reviewRoute = /^\/[^/]+\/[^/]+\/pull\/\d+\/(?:changes(?:\/.*)?|files\/?)$/;
-  const conversationRoute = /^(\/[^/]+\/[^/]+\/pull\/\d+)\/?$/;
+  const pullRequestRoute = /^(\/[^/]+\/[^/]+\/pull\/\d+)(?:\/|$)/;
+  const pullRequestHeader = '[data-component="PH_Navigation"], [data-component="PageHeader"]';
   const collapseStates = new Map();
   const totalsId = "quiet-diff-totals";
   const diffHeader = "[data-diff-header-wrapper]";
@@ -11,7 +12,7 @@
     attributes: true,
     attributeFilter: ["aria-label", "aria-labelledby", "data-file-path", "disabled"]
   };
-  let embedded = { url: location.pathname + location.search };
+  let embedded = { page: location.pathname + location.search };
   let stats;
   let review;
   let frame;
@@ -28,7 +29,7 @@
     if (!Array.isArray(files)) return;
 
     const paths = new Set();
-    const totals = { additions: 0, deletions: 0, quietAdditions: 0, quietDeletions: 0, hasQuietFiles: false };
+    const totals = { additions: 0, deletions: 0, quietAdditions: 0, quietDeletions: 0 };
     for (const file of files) {
       const { path, linesAdded, linesDeleted } = file ?? {};
       if (typeof path !== "string" || !path || paths.has(path)
@@ -40,7 +41,6 @@
       totals.deletions += linesDeleted;
       if (!isQuietFile(path)) continue;
 
-      totals.hasQuietFiles = true;
       totals.quietAdditions += linesAdded;
       totals.quietDeletions += linesDeleted;
     }
@@ -80,7 +80,8 @@
   }
 
   function findNativeTotals() {
-    for (const label of document.querySelectorAll("span.sr-only")) {
+    const selector = review ? "span.sr-only" : `:is(${pullRequestHeader}) span.sr-only`;
+    for (const label of document.querySelectorAll(selector)) {
       const match = label.textContent.trim()
         .match(/^Lines\s+changed:\s+(\d+)\s+additions?\s+&\s+(\d+)\s+deletions?$/);
       if (!match || label.closest(diffHeader + ', div[role="region"][id^="diff-"]')) continue;
@@ -89,30 +90,27 @@
     }
   }
 
-  function scanTotals(url) {
-    const embeddedNode = url && document.querySelector('script[data-target="react-app.embeddedData"]')?.firstChild;
-    const diffChanged = embedded.url !== url || embedded.node !== embeddedNode;
+  function clearStats() {
+    stats?.controller?.abort();
+    stats?.tooltip?.remove();
+    stats = undefined;
+  }
+
+  function scanTotals(page, url) {
+    const embeddedNode = review && document.querySelector('script[data-target="react-app.embeddedData"]')?.firstChild;
+    const diffChanged = embedded.page !== page || embedded.node !== embeddedNode;
     if (diffChanged) {
       // GitHub can leave the previous page's script in place during navigation.
-      const summary = embedded.url === url ? readEmbedded(embeddedNode) : undefined;
-      embedded = { url, node: embeddedNode, summary };
+      const summary = embedded.page === page ? readEmbedded(embeddedNode) : undefined;
+      embedded = { page, node: embeddedNode, summary };
     }
 
-    const existing = document.getElementById(totalsId);
     const nativeTotals = url && findNativeTotals();
-    const headerChanged = nativeTotals && (
-      stats?.label !== nativeTotals.label ||
-      stats.additions !== nativeTotals.additions ||
-      stats.deletions !== nativeTotals.deletions
-    );
-    if (diffChanged || headerChanged) {
-      stats?.controller?.abort();
-      stats = undefined;
+    if (diffChanged || !nativeTotals || stats?.label !== nativeTotals.label
+      || stats.additions !== nativeTotals.additions || stats.deletions !== nativeTotals.deletions) {
+      clearStats();
     }
-    if (!nativeTotals) {
-      existing?.remove();
-      return;
-    }
+    if (!nativeTotals) return;
 
     const { label, additions, deletions } = nativeTotals;
     if (!stats) {
@@ -127,40 +125,77 @@
     }
 
     const { summary } = stats;
-    if (!summary?.hasQuietFiles || summary.additions !== additions || summary.deletions !== deletions) {
-      existing?.remove();
-      return;
-    }
-    renderTotals(label.parentElement, existing,
+    if (summary?.additions !== additions || summary.deletions !== deletions) return;
+    if (stats.tooltip?.element.parentElement === label.parentElement) return;
+
+    stats.tooltip?.remove();
+    stats.tooltip = renderTotals(label.parentElement,
       additions - summary.quietAdditions, deletions - summary.quietDeletions);
   }
 
-  function renderTotals(parent, existing, additions, deletions) {
-    const fullLabel = "Without tests & lockfiles";
-    const accessibleLabel = `${fullLabel}: ${additions} additions & ${deletions} deletions`;
-    if (existing?.parentElement === parent && existing.getAttribute("aria-label") === accessibleLabel) return;
-
-    existing?.remove();
+  function renderTotals(parent, additions, deletions) {
+    const title = "Without tests/lockfiles";
     const totals = document.createElement("span");
     totals.id = totalsId;
     totals.className = "f6";
-    totals.setAttribute("role", "group");
-    totals.setAttribute("aria-label", accessibleLabel);
-    totals.title = fullLabel;
-    const parts = [
-      ["quiet-diff-full-label fgColor-muted", fullLabel],
-      ["quiet-diff-short-label fgColor-muted", "Filtered"],
-      ["fgColor-success text-bold", `+${additions.toLocaleString()}`],
-      ["fgColor-danger text-bold", `−${deletions.toLocaleString()}`]
-    ];
-    for (const [className, value] of parts) {
+    totals.setAttribute("popover", "manual");
+    totals.setAttribute("role", "tooltip");
+    totals.setAttribute("aria-label", `${title}: ${additions} additions & ${deletions} deletions`);
+
+    const heading = document.createElement("span");
+    heading.textContent = title;
+    const counts = document.createElement("span");
+    for (const [className, value] of [
+      ["fgColor-success", `+${additions.toLocaleString()}`],
+      ["fgColor-danger", `−${deletions.toLocaleString()}`]
+    ]) {
       const part = document.createElement("span");
       part.className = className;
       part.textContent = value;
       part.setAttribute("aria-hidden", "true");
-      totals.append(part);
+      counts.append(part);
     }
-    parent.prepend(totals);
+    totals.append(heading, counts);
+    parent.append(totals);
+
+    const describedBy = parent.getAttribute("aria-describedby");
+    parent.setAttribute("aria-describedby", describedBy ? `${describedBy} ${totalsId}` : totalsId);
+    const addsTabIndex = !parent.hasAttribute("tabindex");
+    if (addsTabIndex) parent.setAttribute("tabindex", "0");
+
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const show = () => {
+      if (totals.isConnected) totals.showPopover();
+    };
+    const hide = () => totals.hidePopover();
+    parent.addEventListener("pointerenter", show, options);
+    parent.addEventListener("pointerleave", () => {
+      if (!parent.matches(":focus")) hide();
+    }, options);
+    parent.addEventListener("focus", show, options);
+    parent.addEventListener("blur", () => {
+      if (!parent.matches(":hover")) hide();
+    }, options);
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") hide();
+    }, options);
+    if (parent.matches(":hover, :focus")) show();
+
+    function remove() {
+      controller.abort();
+      totals.remove();
+      const descriptions = parent.getAttribute("aria-describedby")?.split(/\s+/)
+        .filter((id) => id && id !== totalsId);
+      if (descriptions?.length) {
+        parent.setAttribute("aria-describedby", descriptions.join(" "));
+      } else {
+        parent.removeAttribute("aria-describedby");
+      }
+      if (addsTabIndex && parent.getAttribute("tabindex") === "0") parent.removeAttribute("tabindex");
+    }
+
+    return { element: totals, remove };
   }
 
   function buttonLabel(button) {
@@ -204,9 +239,10 @@
       cancelCollapseRetries();
       collapseStates.clear();
     }
-    const conversation = location.pathname.match(conversationRoute)?.[1];
-    const totalsUrl = review ? review + location.search : conversation && `${conversation}/changes?_json=1`;
-    scanTotals(totalsUrl);
+    const pullRequest = location.pathname.match(pullRequestRoute)?.[1];
+    const page = location.pathname + location.search;
+    const totalsUrl = review ? page : pullRequest && `${pullRequest}/changes?_json=1`;
+    scanTotals(page, totalsUrl);
     if (!review) return;
 
     for (const header of document.querySelectorAll(diffHeader)) {
@@ -251,12 +287,14 @@
     scheduleScan();
   }
 
-  window.addEventListener("pagehide", () => {
+  window.addEventListener("pagehide", (event) => {
     observer.disconnect();
     cancelCollapseRetries();
-    if (stats?.controller) {
-      stats.controller.abort();
-      stats = undefined;
+    if (event.persisted && stats?.summary) {
+      stats.tooltip?.remove();
+      stats.tooltip = undefined;
+    } else {
+      clearStats();
     }
     if (frame !== undefined) cancelAnimationFrame(frame);
     frame = undefined;

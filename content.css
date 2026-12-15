@@ -1,36 +1,33 @@
+[aria-describedby~="quiet-diff-totals"] {
+  anchor-name: --quiet-diff-totals;
+}
+
 #quiet-diff-totals {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 4px;
-  min-width: 0;
-  padding-inline-end: 8px;
-  margin-inline-end: 4px;
-  border-inline-end: 1px solid var(--borderColor-default, var(--color-border-default, #80808066));
+  position: fixed;
+  inset: auto;
+  position-visibility: anchors-visible;
+  position-anchor: --quiet-diff-totals;
+  position-area: top;
+  position-try-fallbacks: flip-block, top span-left, top span-right, bottom span-left, bottom span-right;
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid var(--borderColor-default, var(--color-border-default));
+  border-radius: 6px;
+  background: var(--overlay-bgColor, var(--bgColor-default, var(--color-canvas-default)));
+  color: var(--fgColor-default, var(--color-fg-default));
+  box-shadow: var(--shadow-resting-small, var(--color-shadow-small));
+  text-align: center;
+  white-space: nowrap;
 }
 
-#quiet-diff-totals .quiet-diff-short-label {
-  display: none;
+#quiet-diff-totals:popover-open {
+  display: grid;
+  gap: 2px;
 }
 
-#quiet-diff-totals .fgColor-success {
-  margin-inline-start: 4px;
-}
-
-@media (max-width: 600px) {
-  #quiet-diff-totals .quiet-diff-full-label {
-    display: none;
-  }
-
-  #quiet-diff-totals .quiet-diff-short-label {
-    display: inline;
-  }
-}
-
-@media (max-width: 400px) {
-  #quiet-diff-totals {
-    padding-inline-end: 4px;
-    margin-inline-end: 0;
-    overflow-wrap: anywhere;
-  }
+#quiet-diff-totals > span + span {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
 }
