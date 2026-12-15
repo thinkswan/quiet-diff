@@ -2,7 +2,8 @@
   const reviewRoute = /^\/[^/]+\/[^/]+\/pull\/\d+\/(?:changes(?:\/.*)?|files\/?)$/;
   const pullRequestRoute = /^(\/[^/]+\/[^/]+\/pull\/\d+)(?:\/|$)/;
   const pullRequestHeader = '[data-component="PH_Navigation"], [data-component="PageHeader"]';
-  const collapseStates = new Map();
+  const manuallyOpened = new Set();
+  const collapseRetries = new Map();
   const totalsId = "quiet-diff-totals";
   const diffHeader = "[data-diff-header-wrapper]";
   const observerOptions = {
@@ -237,77 +238,126 @@
       || button.getAttribute("aria-label");
   }
 
-  function waitForCollapseRetry(path, header) {
+  function collapsiblePath(header) {
+    const path = (
+      header.querySelector("[data-file-path]")?.getAttribute("data-file-path")
+      || header.querySelector("h3 code")?.textContent
+    )?.replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
+    if (path && (isTest(path) || isLockfile(path))) return path;
+  }
+
+  function updateReview() {
+    const currentReview = location.pathname.match(reviewRoute)?.[0];
+    if (currentReview === review) return;
+    review = currentReview;
+    manuallyOpened.clear();
+    cancelCollapseRetries();
+  }
+
+  function rememberManualDisclosure(event) {
+    if (!event.isTrusted || !(event.target instanceof Element)) return;
+    const button = event.target.closest("button");
+    const header = button?.closest(diffHeader);
+    if (!header || button.disabled) return;
+    const label = buttonLabel(button);
+    if (label !== "Expand file" && label !== "Collapse file") return;
+    updateReview();
+    if (!review) return;
+    const path = collapsiblePath(header);
+    if (!path) return;
+
+    if (label === "Expand file") {
+      manuallyOpened.add(path);
+      clearCollapseRetry(path);
+    } else {
+      manuallyOpened.delete(path);
+    }
+  }
+
+  function waitForFileChange(state, header, button) {
+    function cancel() {
+      observer.disconnect();
+      clearTimeout(timer);
+      state.pending = undefined;
+    }
+
+    const observer = new MutationObserver(ready);
     function ready() {
       cancel();
-      collapseStates.set(path, { status: "retry" });
       scheduleScan();
     }
 
-    function cancel() {
-      headerObserver.disconnect();
-      clearTimeout(timeout);
+    let timer;
+    if (state.attempts === 1) {
+      // The header can become interactive without a visible change.
+      observer.observe(header, observerOptions);
+      timer = setTimeout(ready, 500);
+    } else {
+      // Ignore updates queued by the click itself, then watch only this diff.
+      timer = setTimeout(() => {
+        const region = header.closest('[role="region"][id^="diff-"]') || header.parentElement;
+        if (region && button.isConnected) observer.observe(region, observerOptions);
+        else ready();
+      }, 0);
     }
+    state.pending = { button, cancel };
+  }
 
-    const headerObserver = new MutationObserver(ready);
-    const timeout = setTimeout(ready, 500);
-    headerObserver.observe(header, observerOptions);
-    collapseStates.set(path, { status: "waiting", cancel });
+  function clearCollapseRetry(path) {
+    collapseRetries.get(path)?.pending?.cancel();
+    collapseRetries.delete(path);
   }
 
   function cancelCollapseRetries() {
-    for (const [path, state] of collapseStates) {
-      if (state.status !== "waiting") continue;
-      state.cancel();
-      collapseStates.set(path, { status: "retry" });
+    for (const path of collapseRetries.keys()) clearCollapseRetry(path);
+  }
+
+  function collapseFiles() {
+    for (const { pending } of collapseRetries.values()) {
+      if (pending && !pending.button.isConnected) pending.cancel();
+    }
+    for (const header of document.querySelectorAll(diffHeader)) {
+      const path = collapsiblePath(header);
+      if (!path || manuallyOpened.has(path)) continue;
+      for (const button of header.querySelectorAll("button[aria-label], button[aria-labelledby]")) {
+        if (button.disabled) continue;
+        const label = buttonLabel(button);
+        if (label === "Collapse file") {
+          collapseFile(path, header, button);
+          break;
+        }
+        if (label === "Expand file") {
+          clearCollapseRetry(path);
+          break;
+        }
+      }
+    }
+  }
+
+  function collapseFile(path, header, button) {
+    const state = collapseRetries.get(path) ?? { attempts: 0 };
+    if (state.attempts >= 4 || state.pending?.button === button) return;
+    state.pending?.cancel();
+    state.attempts++;
+    collapseRetries.set(path, state);
+    button.click();
+
+    // Only reset the budget when a later scan confirms the file stayed closed.
+    if (!button.isConnected || buttonLabel(button) === "Expand file") {
+      scheduleScan();
+    } else if (state.attempts < 4) {
+      waitForFileChange(state, header, button);
     }
   }
 
   function scan() {
     frame = undefined;
-    const currentReview = location.pathname.match(reviewRoute)?.[0];
-
-    if (currentReview !== review) {
-      review = currentReview;
-      cancelCollapseRetries();
-      collapseStates.clear();
-    }
+    updateReview();
     const pullRequest = location.pathname.match(pullRequestRoute)?.[1];
     const page = location.pathname + location.search;
     const totalsUrl = review ? page : pullRequest && `${pullRequest}/changes?_json=1`;
     scanTotals(page, totalsUrl);
-    if (!review) return;
-
-    for (const header of document.querySelectorAll(diffHeader)) {
-      const path = (
-        header.querySelector("[data-file-path]")?.getAttribute("data-file-path")
-        || header.querySelector("h3 code")?.textContent
-      )?.replace(/^[\s\u200e\u200f]+|[\s\u200e\u200f]+$/g, "");
-      if (!path || !(isTest(path) || isLockfile(path))) continue;
-      const state = collapseStates.get(path);
-      if (state?.status === "handled") continue;
-
-      for (const button of header.querySelectorAll("button[aria-label], button[aria-labelledby]")) {
-        if (button.disabled) continue;
-        let label = buttonLabel(button);
-        if (label !== "Collapse file" && label !== "Expand file") continue;
-
-        if (label === "Collapse file" && state?.status !== "waiting") {
-          button.click();
-          label = buttonLabel(button);
-          // GitHub may ignore the first click while the diff is loading.
-          if (label === "Collapse file" && !state) {
-            waitForCollapseRetry(path, header);
-            break;
-          }
-        }
-        if (label === "Expand file" || state?.status === "retry") {
-          state?.cancel?.();
-          collapseStates.set(path, { status: "handled" });
-        }
-        break;
-      }
-    }
+    if (review) collapseFiles();
   }
 
   function scheduleScan() {
@@ -317,11 +367,13 @@
   const observer = new MutationObserver(scheduleScan);
   function start() {
     observer.observe(document, observerOptions);
+    document.addEventListener("click", rememberManualDisclosure, true);
     scheduleScan();
   }
 
   window.addEventListener("pagehide", (event) => {
     observer.disconnect();
+    document.removeEventListener("click", rememberManualDisclosure, true);
     cancelCollapseRetries();
     if (event.persisted && stats?.summary) {
       stats.tooltip?.remove();
